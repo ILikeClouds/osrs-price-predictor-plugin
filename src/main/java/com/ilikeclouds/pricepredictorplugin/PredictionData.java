@@ -17,7 +17,7 @@ public class PredictionData
     public String  model_tier;
     public int     current_price;
     public List<ForecastDay> forecast;
-    public Metrics metrics;
+    public Accuracy realized_accuracy;
 
     /** One row in the 7-day forecast table. */
     public static class ForecastDay
@@ -25,13 +25,17 @@ public class PredictionData
         public String date;
         public int    predicted_price;
         public int    change_from_now;
+        public String source;
     }
 
-    /** Model quality metrics returned alongside the forecast. */
-    public static class Metrics
+    /** Walk-forward backtest scores published with each forecast. */
+    public static class Accuracy
     {
-        public Double mae;
-        public Double r2;
+        public Integer eval_window_days;
+        public Double  mape_pct;
+        public Double  baseline_mape_pct;
+        public Double  directional_pct;
+        public Boolean beats_baseline;
     }
 
     /** True if the data is older than stale_after (i.e. the nightly job hasn't run yet). */

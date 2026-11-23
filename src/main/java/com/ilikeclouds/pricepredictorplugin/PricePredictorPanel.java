@@ -38,6 +38,7 @@ public class PricePredictorPanel extends PluginPanel
     private static final Color COLOR_FLAT         = new Color(150, 150, 150);
     private static final Color COLOR_BADGE_GLOBAL = new Color(200, 120, 0);
     private static final Color COLOR_BADGE_ITEM   = new Color(0, 140, 200);
+    private static final Color COLOR_BADGE_NAIVE  = new Color(110, 110, 110);
 
     private final PricePredictorPlugin plugin;
     private final PricePredictorConfig config;
@@ -259,21 +260,38 @@ public class PricePredictorPanel extends PluginPanel
             itemNameLabel.setText(data.item_name);
             currentPriceLabel.setText("Current: " + formatGP(data.current_price) + " GP");
 
-            boolean isGlobal = "Global".equalsIgnoreCase(data.model_tier);
-            modelTierLabel.setText(isGlobal ? "⚠ Global model (cold start)" : "✓ Item-specific model");
-            modelTierLabel.setBackground(isGlobal ? COLOR_BADGE_GLOBAL : COLOR_BADGE_ITEM);
-            modelTierLabel.setForeground(Color.WHITE);
-            modelTierLabel.setToolTipText(isGlobal
-                ? "Only " + data.regime_days + " days of data. Accuracy improves over time."
-                : data.regime_days + " days of regime data. Full accuracy.");
-
-            if (config.showMetrics() && data.metrics != null)
+            String tier = data.model_tier == null ? "" : data.model_tier;
+            if ("Naive".equalsIgnoreCase(tier))
             {
-                String mae = data.metrics.mae != null
-                    ? String.format("%.0f GP", data.metrics.mae) : "N/A";
-                String r2 = data.metrics.r2 != null
-                    ? String.format("%.4f", data.metrics.r2) : "N/A";
-                metricsLabel.setText("MAE: " + mae + "  |  R²: " + r2);
+                modelTierLabel.setText("Flat forecast (baseline)");
+                modelTierLabel.setBackground(COLOR_BADGE_NAIVE);
+                modelTierLabel.setToolTipText("In backtesting, no model predicted this item better "
+                    + "than assuming today's price holds, so the forecast is today's price.");
+            }
+            else if ("Global".equalsIgnoreCase(tier))
+            {
+                modelTierLabel.setText("Global model");
+                modelTierLabel.setBackground(COLOR_BADGE_GLOBAL);
+                modelTierLabel.setToolTipText("Cross-item model, trained on all tracked items.");
+            }
+            else
+            {
+                modelTierLabel.setText("Item-specific model");
+                modelTierLabel.setBackground(COLOR_BADGE_ITEM);
+                modelTierLabel.setToolTipText(data.regime_days + " days of training data.");
+            }
+            modelTierLabel.setForeground(Color.WHITE);
+
+            PredictionData.Accuracy acc = data.realized_accuracy;
+            if (config.showMetrics() && acc != null && acc.mape_pct != null)
+            {
+                String base = acc.baseline_mape_pct != null
+                    ? String.format("%.2f%%", acc.baseline_mape_pct) : "N/A";
+                String dir = acc.directional_pct != null
+                    ? String.format("  |  Dir: %.0f%%", acc.directional_pct) : "";
+                metricsLabel.setText(String.format("Error: %.2f%% (flat: %s)", acc.mape_pct, base) + dir);
+                metricsLabel.setToolTipText("Average error over a " + acc.eval_window_days
+                    + "-day walk-forward backtest, vs. assuming the price stays flat.");
             }
 
             if (config.showSparkline() && data.forecast != null)

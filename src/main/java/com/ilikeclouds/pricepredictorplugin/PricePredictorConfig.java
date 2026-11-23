@@ -22,7 +22,7 @@ public interface PricePredictorConfig extends Config
     @ConfigItem(
         keyName     = "showMetrics",
         name        = "Show model metrics",
-        description = "Display MAE and R² accuracy metrics below the forecast.",
+        description = "Display backtest error vs. the flat-price baseline below the forecast.",
         position    = 1
     )
     default boolean showMetrics()

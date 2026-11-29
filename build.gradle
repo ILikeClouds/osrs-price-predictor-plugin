@@ -1,33 +1,32 @@
-// RuneLite Plugin build file
-
 plugins {
     id 'java'
-    id 'com.github.johnrengelman.shadow' version '8.1.1'
-    id 'maven-publish'
 }
 
 group   = 'com.ilikeclouds'
 version = '1.0.0'
 
 repositories {
-    mavenLocal()
-    maven { url = 'https://repo.runelite.net' }
+    maven {
+        url = 'https://repo.runelite.net'
+    }
     mavenCentral()
 }
 
 dependencies {
-    // RuneLite client — 'changing: true' means Gradle always checks for updates
-    compileOnly(group: 'net.runelite.client', name: 'client', version: '+', changing: true)
+    // compileOnly — not bundled in the plugin JAR (RuneLite provides it at runtime)
+    compileOnly group: 'net.runelite', name: 'client', version: '1.+'
 
-    // Lombok — reduces boilerplate (@Slf4j, @Getter, etc.)
-    compileOnly(group: 'org.projectlombok', name: 'lombok', version: '1.18.30')
-    annotationProcessor(group: 'org.projectlombok', name: 'lombok', version: '1.18.30')
+    // runtimeOnly — puts the client + its transitive deps on the runtime classpath
+    // so the runClient task can actually launch net.runelite.client.RuneLite
+    runtimeOnly group: 'net.runelite', name: 'client', version: '1.+'
 
-    // Gson is included in the RuneLite client — we declare it compileOnly
-    compileOnly(group: 'com.google.code.gson', name: 'gson', version: '2.10.1')
+    // Lombok
+    compileOnly         group: 'org.projectlombok', name: 'lombok', version: '1.18.30'
+    annotationProcessor group: 'org.projectlombok', name: 'lombok', version: '1.18.30'
 
-    // OkHttp is also bundled in RuneLite
-    compileOnly(group: 'com.squareup.okhttp3', name: 'okhttp', version: '4.12.0')
+    // Gson and OkHttp — bundled in RuneLite, compileOnly only
+    compileOnly group: 'com.google.code.gson', name: 'gson',   version: '2.10.1'
+    compileOnly group: 'com.squareup.okhttp3', name: 'okhttp', version: '4.12.0'
 }
 
 java {
@@ -35,6 +34,13 @@ java {
     targetCompatibility = JavaVersion.VERSION_11
 }
 
-shadowJar {
-    archiveClassifier = ''
+task runClient(type: JavaExec, dependsOn: classes) {
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'net.runelite.client.RuneLite'
+    args      = ['--developer-mode']
+    jvmArgs   = ['-ea']
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
 }

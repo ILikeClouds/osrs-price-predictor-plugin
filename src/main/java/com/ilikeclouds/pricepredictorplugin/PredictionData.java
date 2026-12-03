@@ -26,6 +26,10 @@ public class PredictionData
         public int    predicted_price;
         public int    change_from_now;
         public String source;
+        /** % of backtest forecasts for this day that landed within ±tolerance of the real price. */
+        public Double confidence_pct;
+        /** "High" / "Medium" / "Low". */
+        public String confidence_label;
     }
 
     /** Walk-forward backtest scores published with each forecast. */
@@ -36,6 +40,8 @@ public class PredictionData
         public Double  baseline_mape_pct;
         public Double  directional_pct;
         public Boolean beats_baseline;
+        /** Tolerance used for the confidence scores, e.g. 2.0 for ±2%. */
+        public Double  confidence_tolerance_pct;
     }
 
     /** True if the data is older than stale_after (i.e. the nightly job hasn't run yet). */

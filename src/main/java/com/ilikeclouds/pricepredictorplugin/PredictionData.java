@@ -12,12 +12,12 @@ public class PredictionData
     public String  item_name;
     public String  generated_at;
     public String  stale_after;
-    public String  regime_start;
     public int     regime_days;
     public String  model_tier;
     public int     current_price;
     /** "trade" = real GE trade price (mid of instant-buy and instant-sell). */
     public String  price_type;
+    public String  price_date;
     public Integer buy_price;
     public Integer sell_price;
     public Integer daily_volume;
@@ -25,29 +25,67 @@ public class PredictionData
     public Boolean insufficient_data;
     public String  insufficient_reason;
     public List<ForecastDay> forecast;
+    /** Recent actual daily trade prices, for the chart. */
+    public History history;
+    /** Past 1-day forecasts next to the trade price that actually happened. */
+    public List<TrackPoint> track_record;
+    public AccuracyInfo accuracy;
+    /** Older summary block; kept so older JSON still loads. */
     public Accuracy realized_accuracy;
 
-    /** One row in the 7-day forecast table. */
+    /** One forecast day: the single most likely trade price and how often such forecasts were right. */
     public static class ForecastDay
     {
         public String date;
         public int    predicted_price;
         public int    change_from_now;
         public String source;
-        /** % of backtest forecasts for this day that landed within ±tolerance of the real price. */
+        /** How often this day's forecast landed on the actual trade price (within tolerance). */
         public Double confidence_pct;
         /** "High" / "Medium" / "Low". */
         public String confidence_label;
-        /** Error margin: range that held the real price range_coverage_pct% of the time in backtesting. */
-        public Integer range_low;
-        public Integer range_high;
-        public Integer range_coverage_pct;
-        /** Median miss between expected and actual price in backtesting. */
+        /** Median miss between forecast and actual price. */
         public Integer typical_error_gp;
         public Double  typical_error_pct;
     }
 
-    /** Walk-forward backtest scores published with each forecast. */
+    public static class History
+    {
+        /** Date of the first price, yyyy-MM-dd; one price per day after that (null = no trades). */
+        public String start;
+        public List<Integer> prices;
+    }
+
+    public static class TrackPoint
+    {
+        public String  date;
+        public Integer predicted;
+        public Integer actual;
+        /** "backtest" (out-of-sample re-run) or "live" (forecast published at the time). */
+        public String  kind;
+    }
+
+    public static class AccuracyInfo
+    {
+        public String  window_start;
+        public String  window_end;
+        /** A forecast counts as a hit if within this % of the actual trade price. */
+        public Double  tolerance_pct;
+        public List<HorizonAccuracy> per_horizon;
+    }
+
+    public static class HorizonAccuracy
+    {
+        public int     horizon;
+        public String  source;
+        public Double  hit_pct;
+        public Double  flat_hit_pct;
+        public Double  confidence_pct;
+        public Integer n;
+        public Integer live_n;
+        public Double  live_hit_pct;
+    }
+
     public static class Accuracy
     {
         public Integer eval_window_days;
@@ -55,7 +93,6 @@ public class PredictionData
         public Double  baseline_mape_pct;
         public Double  directional_pct;
         public Boolean beats_baseline;
-        /** Tolerance used for the confidence scores, e.g. 2.0 for ±2%. */
         public Double  confidence_tolerance_pct;
     }
 

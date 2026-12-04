@@ -21,8 +21,8 @@ public interface PricePredictorConfig extends Config
 
     @ConfigItem(
         keyName     = "showMetrics",
-        name        = "Show model metrics",
-        description = "Display backtest error vs. the flat-price baseline below the forecast.",
+        name        = "Show accuracy",
+        description = "Show how often the next-day forecast landed on the actual trade price.",
         position    = 1
     )
     default boolean showMetrics()
@@ -32,8 +32,8 @@ public interface PricePredictorConfig extends Config
 
     @ConfigItem(
         keyName     = "showSparkline",
-        name        = "Show sparkline chart",
-        description = "Display a small price trend chart above the forecast table.",
+        name        = "Show price chart",
+        description = "Chart of recent trade prices, past forecasts and the next 7 days.",
         position    = 2
     )
     default boolean showSparkline()

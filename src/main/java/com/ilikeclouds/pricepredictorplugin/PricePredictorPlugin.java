@@ -133,7 +133,7 @@ public class PricePredictorPlugin extends Plugin
                 IndexData.IndexItem match = null;
                 for (IndexData.IndexItem item : index.items)
                 {
-                    if (item.name.toLowerCase().equals(query))
+                    if (item.name != null && item.name.toLowerCase().equals(query))
                     {
                         match = item;
                         break;
@@ -141,20 +141,27 @@ public class PricePredictorPlugin extends Plugin
                 }
                 if (match == null)
                 {
+                    // Partial match: prefer items that have a forecast, then the shortest name
+                    // (so "shark" finds "Shark" before "Shark lure").
                     for (IndexData.IndexItem item : index.items)
                     {
-                        if (item.name.toLowerCase().contains(query))
+                        if (item.name == null || !item.name.toLowerCase().contains(query))
+                        {
+                            continue;
+                        }
+                        if (match == null
+                            || (item.hasForecast() && !match.hasForecast())
+                            || (item.hasForecast() == match.hasForecast()
+                                && item.name.length() < match.name.length()))
                         {
                             match = item;
-                            break;
                         }
                     }
                 }
 
                 if (match == null)
                 {
-                    panel.showError("'" + itemName + "' is not tracked yet.\n"
-                        + "Tracked items: " + index.item_count);
+                    panel.showError("No tradeable item matches '" + itemName + "'.");
                     return;
                 }
 

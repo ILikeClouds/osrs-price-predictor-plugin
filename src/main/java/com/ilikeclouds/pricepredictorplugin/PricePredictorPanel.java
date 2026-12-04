@@ -65,6 +65,7 @@ public class PricePredictorPanel extends PluginPanel
 
     // Sparkline
     private SparklinePanel sparkline;
+    private JScrollPane    tableScroll;
 
     // Forecast table
     private DefaultTableModel tableModel;
@@ -195,7 +196,7 @@ public class PricePredictorPanel extends PluginPanel
         forecastTable.getColumnModel().getColumn(2).setPreferredWidth(84);
         forecastTable.getColumnModel().getColumn(3).setPreferredWidth(34);
 
-        JScrollPane tableScroll = new JScrollPane(forecastTable);
+        tableScroll = new JScrollPane(forecastTable);
         tableScroll.setBackground(ColorScheme.DARKER_GRAY_COLOR);
         tableScroll.setBorder(BorderFactory.createLineBorder(ColorScheme.MEDIUM_GRAY_COLOR));
         tableScroll.setAlignmentX(LEFT_ALIGNMENT);
@@ -290,7 +291,37 @@ public class PricePredictorPanel extends PluginPanel
             statusLabel.setText(" ");
 
             itemNameLabel.setText(data.item_name);
-            currentPriceLabel.setText("Current: " + formatGP(data.current_price) + " GP");
+            boolean trade = "trade".equalsIgnoreCase(data.price_type);
+            String priceText = data.current_price > 0 ? formatGP(data.current_price) + " GP" : "—";
+            currentPriceLabel.setText((trade ? "Trade: " : "Current: ") + priceText);
+            currentPriceLabel.setToolTipText(trade && data.buy_price != null && data.sell_price != null
+                ? "<html>Yesterday's average trade prices<br>Instant-buy: " + formatGP(data.buy_price)
+                    + " GP<br>Instant-sell: " + formatGP(data.sell_price) + " GP"
+                    + (data.daily_volume != null ? "<br>Typical volume: " + formatGP(data.daily_volume) + "/day" : "")
+                    + "</html>"
+                : null);
+
+            boolean enough = !Boolean.TRUE.equals(data.insufficient_data);
+            sparkline.setVisible(enough && config.showSparkline());
+            tableScroll.setVisible(enough);
+            revalidate();
+            if (!enough)
+            {
+                modelTierLabel.setText("Not enough data");
+                modelTierLabel.setBackground(COLOR_BADGE_NAIVE);
+                modelTierLabel.setForeground(Color.WHITE);
+                modelTierLabel.setToolTipText(data.insufficient_reason);
+                metricsLabel.setText(" ");
+                tableModel.setRowCount(0);
+                sparkline.clear();
+                confidenceNoteLabel.setText("<html><body style='width:165px'>This item trades too rarely "
+                    + "to forecast reliably"
+                    + (data.insufficient_reason != null ? " (" + data.insufficient_reason.toLowerCase() + ")" : "")
+                    + ".</body></html>");
+                generatedLabel.setText(data.generated_at != null
+                    ? "Updated: " + data.generated_at.substring(0, 10) : " ");
+                return;
+            }
 
             String tier = data.model_tier == null ? "" : data.model_tier;
             if ("Naive".equalsIgnoreCase(tier))
@@ -304,7 +335,8 @@ public class PricePredictorPanel extends PluginPanel
             {
                 modelTierLabel.setText("Global model");
                 modelTierLabel.setBackground(COLOR_BADGE_GLOBAL);
-                modelTierLabel.setToolTipText("Cross-item model, trained on all tracked items.");
+                modelTierLabel.setToolTipText("Shared model trained on every actively traded item, "
+                    + "recent days weighted most.");
             }
             else
             {
@@ -383,10 +415,10 @@ public class PricePredictorPanel extends PluginPanel
             int months = acc != null && acc.eval_window_days != null
                 ? Math.max(1, Math.round(acc.eval_window_days / 30.4f)) : 12;
             confidenceNoteLabel.setText(String.format(
-                "<html><body style='width:165px'>Likely range = where the real price landed %d%% of the time vs. our "
-                + "expected price over the last %d months. Conf. = how often it landed within "
+                "<html><body style='width:165px'>Likely range = where the real %s landed %d%% of the time vs. "
+                + "our expected price over the last %d months. Conf. = how often it landed within "
                 + "±%.0f%%. Later days are less certain — a rough guide, not a promise.</html>",
-                coverage, months, tol));
+                trade ? "trade price" : "price", coverage, months, tol));
 
             String genAt = data.generated_at != null
                 ? "Updated: " + data.generated_at.substring(0, 10) : "";

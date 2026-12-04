@@ -3,7 +3,7 @@ package com.ilikeclouds.pricepredictorplugin;
 import java.util.List;
 
 /**
- * Mirrors the JSON structure written by predict_trends.py.
+ * Mirrors the JSON structure written by trade_model.py (one file per item).
  * Gson populates this automatically when we parse the API response.
  */
 public class PredictionData
@@ -16,6 +16,14 @@ public class PredictionData
     public int     regime_days;
     public String  model_tier;
     public int     current_price;
+    /** "trade" = real GE trade price (mid of instant-buy and instant-sell). */
+    public String  price_type;
+    public Integer buy_price;
+    public Integer sell_price;
+    public Integer daily_volume;
+    /** True when the item trades too rarely to forecast; forecast is then empty. */
+    public Boolean insufficient_data;
+    public String  insufficient_reason;
     public List<ForecastDay> forecast;
     public Accuracy realized_accuracy;
 

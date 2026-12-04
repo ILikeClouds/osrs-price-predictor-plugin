@@ -25,7 +25,7 @@ import java.util.Locale;
  *   │  Model tier badge           │
  *   │  Metrics (MAE / R²)         │
  *   ├─────────────────────────────┤
- *   │  Sparkline chart            │
+ *   │  Sparkline + error band     │
  *   ├─────────────────────────────┤
  *   │  7-day forecast table       │
  *   │  (with per-day confidence)  │
@@ -70,6 +70,9 @@ public class PricePredictorPanel extends PluginPanel
     private DefaultTableModel tableModel;
     private JTable            forecastTable;
     private JLabel            confidenceNoteLabel;
+    // per-row hover text and direction (+1 up, -1 down, 0 flat), set on load
+    private String[]          rowDetails = new String[0];
+    private int[]             rowDirection = new int[0];
 
     // Footer
     private JLabel generatedLabel;
@@ -170,7 +173,7 @@ public class PricePredictorPanel extends PluginPanel
         sparkline.setAlignmentX(LEFT_ALIGNMENT);
         sparkline.setMaximumSize(new Dimension(Integer.MAX_VALUE, 80));
 
-        String[] columns = {"Day", "Price (GP)", "Change", "Conf."};
+        String[] columns = {"Day", "Expected", "Likely range", "Conf."};
         tableModel = new DefaultTableModel(columns, 0)
         {
             @Override public boolean isCellEditable(int r, int c) { return false; }
@@ -184,18 +187,23 @@ public class PricePredictorPanel extends PluginPanel
         forecastTable.getTableHeader().setBackground(ColorScheme.DARK_GRAY_COLOR);
         forecastTable.getTableHeader().setForeground(ColorScheme.LIGHT_GRAY_COLOR);
         forecastTable.getTableHeader().setFont(FontManager.getRunescapeSmallFont());
-        forecastTable.setDefaultRenderer(Object.class, new ChangeColorRenderer());
+        forecastTable.setDefaultRenderer(Object.class, new ForecastCellRenderer());
         forecastTable.getTableHeader().setToolTipText(
-            "Conf. = how often this day's forecast was close to the real price in backtesting");
-        forecastTable.getColumnModel().getColumn(0).setPreferredWidth(42);
-        forecastTable.getColumnModel().getColumn(1).setPreferredWidth(78);
-        forecastTable.getColumnModel().getColumn(2).setPreferredWidth(60);
-        forecastTable.getColumnModel().getColumn(3).setPreferredWidth(38);
+            "Expected price, the range the real price landed in most of the time, and confidence");
+        forecastTable.getColumnModel().getColumn(0).setPreferredWidth(40);
+        forecastTable.getColumnModel().getColumn(1).setPreferredWidth(62);
+        forecastTable.getColumnModel().getColumn(2).setPreferredWidth(84);
+        forecastTable.getColumnModel().getColumn(3).setPreferredWidth(34);
 
         JScrollPane tableScroll = new JScrollPane(forecastTable);
         tableScroll.setBackground(ColorScheme.DARKER_GRAY_COLOR);
         tableScroll.setBorder(BorderFactory.createLineBorder(ColorScheme.MEDIUM_GRAY_COLOR));
         tableScroll.setAlignmentX(LEFT_ALIGNMENT);
+        tableScroll.getViewport().setBackground(ColorScheme.DARKER_GRAY_COLOR);
+        // size to the 7 forecast rows + header instead of leaving an empty block
+        int tableHeight = forecastTable.getRowHeight() * 7 + 26;
+        tableScroll.setPreferredSize(new Dimension(0, tableHeight));
+        tableScroll.setMaximumSize(new Dimension(Integer.MAX_VALUE, tableHeight));
 
         confidenceNoteLabel = new JLabel(" ");
         confidenceNoteLabel.setFont(FontManager.getRunescapeSmallFont());
@@ -321,32 +329,44 @@ public class PricePredictorPanel extends PluginPanel
 
             if (config.showSparkline() && data.forecast != null)
             {
-                int[] prices = new int[data.forecast.size() + 1];
-                double[] conf = new double[data.forecast.size() + 1];
-                prices[0] = data.current_price;
+                int n = data.forecast.size() + 1;
+                int[] prices = new int[n];
+                int[] lows   = new int[n];
+                int[] highs  = new int[n];
+                double[] conf = new double[n];
+                prices[0] = lows[0] = highs[0] = data.current_price;
                 conf[0] = 100;
                 for (int i = 0; i < data.forecast.size(); i++)
                 {
                     PredictionData.ForecastDay day = data.forecast.get(i);
                     prices[i + 1] = day.predicted_price;
-                    conf[i + 1] = day.confidence_pct != null ? day.confidence_pct : 100;
+                    lows[i + 1]   = day.range_low  != null ? day.range_low  : day.predicted_price;
+                    highs[i + 1]  = day.range_high != null ? day.range_high : day.predicted_price;
+                    conf[i + 1]   = day.confidence_pct != null ? day.confidence_pct : 100;
                 }
-                sparkline.setData(prices, conf);
+                sparkline.setData(prices, lows, highs, conf);
             }
 
             tableModel.setRowCount(0);
             if (data.forecast != null)
             {
-                for (PredictionData.ForecastDay day : data.forecast)
+                rowDetails = new String[data.forecast.size()];
+                rowDirection = new int[data.forecast.size()];
+                for (int i = 0; i < data.forecast.size(); i++)
                 {
+                    PredictionData.ForecastDay day = data.forecast.get(i);
                     String changeStr = (day.change_from_now >= 0 ? "+" : "")
                         + formatGP(day.change_from_now);
                     String confStr = day.confidence_pct != null
                         ? String.format("%.0f%%", day.confidence_pct) : "—";
+                    String rangeStr = day.range_low != null && day.range_high != null
+                        ? formatShort(day.range_low) + "–" + formatShort(day.range_high) : "—";
+                    rowDirection[i] = Integer.signum(day.change_from_now);
+                    rowDetails[i] = buildRowTooltip(day, changeStr);
                     tableModel.addRow(new Object[]{
                         formatDay(day.date),
-                        formatGP(day.predicted_price),
-                        changeStr + " GP",
+                        formatShort(day.predicted_price),
+                        rangeStr,
                         confStr
                     });
                 }
@@ -354,12 +374,19 @@ public class PricePredictorPanel extends PluginPanel
 
             double tol = acc != null && acc.confidence_tolerance_pct != null
                 ? acc.confidence_tolerance_pct : 2.0;
+            int coverage = 80;
+            if (data.forecast != null && !data.forecast.isEmpty()
+                && data.forecast.get(0).range_coverage_pct != null)
+            {
+                coverage = data.forecast.get(0).range_coverage_pct;
+            }
             int months = acc != null && acc.eval_window_days != null
                 ? Math.max(1, Math.round(acc.eval_window_days / 30.4f)) : 12;
             confidenceNoteLabel.setText(String.format(
-                "<html>Conf. = how often this day's forecast landed within ±%.0f%% of the "
-                + "real price over the last %d months. Later days are less certain — "
-                + "treat them as a rough guide, not a promise.</html>", tol, months));
+                "<html><body style='width:165px'>Likely range = where the real price landed %d%% of the time vs. our "
+                + "expected price over the last %d months. Conf. = how often it landed within "
+                + "±%.0f%%. Later days are less certain — a rough guide, not a promise.</html>",
+                coverage, months, tol));
 
             String genAt = data.generated_at != null
                 ? "Updated: " + data.generated_at.substring(0, 10) : "";
@@ -390,6 +417,52 @@ public class PricePredictorPanel extends PluginPanel
         }
     }
 
+    /** 950 → "950", 12,345 → "12.3K", 12,838,067 → "12.84M", 1.4B → "1.401B". */
+    private static String formatShort(int value)
+    {
+        long v = Math.abs((long) value);
+        String sign = value < 0 ? "-" : "";
+        if (v < 10_000) return sign + GP_FORMAT.format(v);
+        if (v < 1_000_000) return sign + String.format(Locale.US, "%.1fK", v / 1e3);
+        if (v < 1_000_000_000) return sign + String.format(Locale.US, "%.2fM", v / 1e6);
+        return sign + String.format(Locale.US, "%.3fB", v / 1e9);
+    }
+
+    private static String buildRowTooltip(PredictionData.ForecastDay day, String changeStr)
+    {
+        StringBuilder sb = new StringBuilder("<html>");
+        sb.append(day.date).append("<br>Expected: ").append(formatGP(day.predicted_price))
+          .append(" GP (").append(changeStr).append(")");
+        if (day.range_low != null && day.range_high != null)
+        {
+            sb.append("<br>Likely range: ").append(formatGP(day.range_low)).append(" – ")
+              .append(formatGP(day.range_high)).append(" GP");
+            if (day.range_coverage_pct != null)
+            {
+                sb.append(" (held the real price ").append(day.range_coverage_pct)
+                  .append("% of the time)");
+            }
+        }
+        if (day.typical_error_gp != null)
+        {
+            sb.append("<br>Typical miss: ±").append(formatGP(day.typical_error_gp)).append(" GP");
+            if (day.typical_error_pct != null)
+            {
+                sb.append(String.format(Locale.US, " (%.1f%%)", day.typical_error_pct));
+            }
+        }
+        if (day.confidence_pct != null)
+        {
+            sb.append(String.format(Locale.US, "<br>Confidence: %.0f%% (%s)", day.confidence_pct,
+                day.confidence_label != null ? day.confidence_label : ""));
+        }
+        if (day.source != null)
+        {
+            sb.append("<br>Source: ").append(day.source);
+        }
+        return sb.append("</html>").toString();
+    }
+
     private static Color confidenceColor(double pct)
     {
         if (pct >= 70) return COLOR_CONF_HIGH;
@@ -403,6 +476,8 @@ public class PricePredictorPanel extends PluginPanel
     private static class SparklinePanel extends JPanel
     {
         private int[] prices = new int[0];
+        private int[] lows   = new int[0];
+        private int[] highs  = new int[0];
         private double[] conf = new double[0];
 
         SparklinePanel()
@@ -412,18 +487,27 @@ public class PricePredictorPanel extends PluginPanel
             setPreferredSize(new Dimension(0, 75));
         }
 
-        void setData(int[] prices, double[] conf)
+        void setData(int[] prices, int[] lows, int[] highs, double[] conf)
         {
             this.prices = prices;
-            this.conf = conf;
+            this.lows   = lows;
+            this.highs  = highs;
+            this.conf   = conf;
             repaint();
         }
 
         void clear()
         {
             this.prices = new int[0];
-            this.conf = new double[0];
+            this.lows   = new int[0];
+            this.highs  = new int[0];
+            this.conf   = new double[0];
             repaint();
+        }
+
+        private static int toY(long price, long min, double range, int pad, int h)
+        {
+            return pad + h - (int) Math.round((price - min) * h / range);
         }
 
         /** Line/dot colour faded toward the background as confidence drops. */
@@ -448,28 +532,39 @@ public class PricePredictorPanel extends PluginPanel
             int w = getWidth()  - pad * 2;
             int h = getHeight() - pad * 2;
 
-            int min = prices[0], max = prices[0];
-            for (int p : prices) { min = Math.min(min, p); max = Math.max(max, p); }
-            int range = Math.max(max - min, 1);
-
             int n = prices.length;
+            boolean hasBand = lows.length == n && highs.length == n;
+            long min = prices[0], max = prices[0];
+            for (int i = 0; i < n; i++)
+            {
+                min = Math.min(min, hasBand ? lows[i]  : prices[i]);
+                max = Math.max(max, hasBand ? highs[i] : prices[i]);
+            }
+            double range = Math.max(max - min, 1);
+
             int[] xs = new int[n];
             int[] ys = new int[n];
             for (int i = 0; i < n; i++)
             {
                 xs[i] = pad + (i * w / (n - 1));
-                ys[i] = pad + h - (int) ((prices[i] - min) * (double) h / range);
+                ys[i] = toY(prices[i], min, range, pad, h);
             }
 
-            // Filled area under the line
-            int[] polyX = new int[n + 2];
-            int[] polyY = new int[n + 2];
-            System.arraycopy(xs, 0, polyX, 0, n);
-            System.arraycopy(ys, 0, polyY, 0, n);
-            polyX[n] = xs[n - 1]; polyY[n] = pad + h;
-            polyX[n + 1] = xs[0]; polyY[n + 1] = pad + h;
-            g2.setColor(new Color(0, 100, 200, 40));
-            g2.fillPolygon(polyX, polyY, n + 2);
+            // Shaded error-margin band: where the real price landed most of the time
+            if (hasBand)
+            {
+                int[] polyX = new int[n * 2];
+                int[] polyY = new int[n * 2];
+                for (int i = 0; i < n; i++)
+                {
+                    polyX[i] = xs[i];
+                    polyY[i] = toY(highs[i], min, range, pad, h);
+                    polyX[n * 2 - 1 - i] = xs[i];
+                    polyY[n * 2 - 1 - i] = toY(lows[i], min, range, pad, h);
+                }
+                g2.setColor(new Color(0, 100, 200, 55));
+                g2.fillPolygon(polyX, polyY, n * 2);
+            }
 
             boolean trendingUp = prices[n - 1] >= prices[0];
             Color lineColor = trendingUp ? COLOR_GAIN : COLOR_LOSS;
@@ -496,9 +591,9 @@ public class PricePredictorPanel extends PluginPanel
     }
 
 
-    // ── Cell renderer that colours the Change column ──────────────────────────
+    // ── Cell renderer: price coloured by direction, confidence by level ───────
 
-    private static class ChangeColorRenderer extends DefaultTableCellRenderer
+    private class ForecastCellRenderer extends DefaultTableCellRenderer
     {
         @Override
         public Component getTableCellRendererComponent(
@@ -510,13 +605,15 @@ public class PricePredictorPanel extends PluginPanel
                 ? ColorScheme.DARKER_GRAY_COLOR
                 : ColorScheme.DARK_GRAY_COLOR);
 
-            setToolTipText(null);
-            if (col == 2 && value != null)
+            setToolTipText(row < rowDetails.length ? rowDetails[row] : null);
+            if (col == 1)
             {
-                String text = value.toString();
-                if      (text.startsWith("+")) setForeground(COLOR_GAIN);
-                else if (text.startsWith("-")) setForeground(COLOR_LOSS);
-                else                           setForeground(COLOR_FLAT);
+                int dir = row < rowDirection.length ? rowDirection[row] : 0;
+                setForeground(dir > 0 ? COLOR_GAIN : dir < 0 ? COLOR_LOSS : Color.WHITE);
+            }
+            else if (col == 2)
+            {
+                setForeground(ColorScheme.LIGHT_GRAY_COLOR);
             }
             else if (col == 3 && value != null)
             {
@@ -525,14 +622,10 @@ public class PricePredictorPanel extends PluginPanel
                 {
                     double pct = Double.parseDouble(text);
                     setForeground(confidenceColor(pct));
-                    setToolTipText(String.format("Within ±2%% of the real price %.0f%% of the time "
-                        + "in backtesting (%s confidence)", pct,
-                        pct >= 70 ? "high" : pct >= 40 ? "medium" : "low"));
                 }
                 catch (NumberFormatException e)
                 {
                     setForeground(COLOR_FLAT);
-                    setToolTipText(null);
                 }
             }
             else

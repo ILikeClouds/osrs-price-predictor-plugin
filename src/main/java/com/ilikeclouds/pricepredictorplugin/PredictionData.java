@@ -30,6 +30,13 @@ public class PredictionData
         public Double confidence_pct;
         /** "High" / "Medium" / "Low". */
         public String confidence_label;
+        /** Error margin: range that held the real price range_coverage_pct% of the time in backtesting. */
+        public Integer range_low;
+        public Integer range_high;
+        public Integer range_coverage_pct;
+        /** Median miss between expected and actual price in backtesting. */
+        public Integer typical_error_gp;
+        public Double  typical_error_pct;
     }
 
     /** Walk-forward backtest scores published with each forecast. */

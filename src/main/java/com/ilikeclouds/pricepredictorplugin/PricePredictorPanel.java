@@ -197,9 +197,9 @@ public class PricePredictorPanel extends PluginPanel
         forecastTable.setDefaultRenderer(Object.class, new ConfidenceRowRenderer());
         forecastTable.getTableHeader().setToolTipText(
             "Most likely trade price for each day, coloured by how often our forecasts landed on it");
-        forecastTable.getColumnModel().getColumn(0).setPreferredWidth(50);
-        forecastTable.getColumnModel().getColumn(1).setPreferredWidth(110);
-        forecastTable.getColumnModel().getColumn(2).setPreferredWidth(40);
+        forecastTable.getColumnModel().getColumn(0).setPreferredWidth(44);
+        forecastTable.getColumnModel().getColumn(1).setPreferredWidth(124);
+        forecastTable.getColumnModel().getColumn(2).setPreferredWidth(36);
 
         tableScroll = new JScrollPane(forecastTable);
         tableScroll.setBackground(ColorScheme.DARKER_GRAY_COLOR);
@@ -377,7 +377,7 @@ public class PricePredictorPanel extends PluginPanel
                 rowDetails[i] = buildRowTooltip(day, tolerance(data));
                 tableModel.addRow(new Object[]{
                     formatDay(day.date),
-                    formatGP(day.predicted_price) + " GP",
+                    formatGP(day.predicted_price),
                     day.confidence_pct != null ? String.format(Locale.US, "%.0f%%", conf) : "—"
                 });
             }
@@ -586,7 +586,6 @@ public class PricePredictorPanel extends PluginPanel
 
             long lo = Long.MAX_VALUE, hi = Long.MIN_VALUE;
             for (Integer p : histPrices) if (p != null) { lo = Math.min(lo, p); hi = Math.max(hi, p); }
-            for (Integer p : pastPredicted) { lo = Math.min(lo, p); hi = Math.max(hi, p); }
             for (Integer p : fcPrices) { lo = Math.min(lo, p); hi = Math.max(hi, p); }
             if (lo == Long.MAX_VALUE) { g2.dispose(); return; }
             long pad = Math.max(1, (hi - lo) / 10);
@@ -637,7 +636,9 @@ public class PricePredictorPanel extends PluginPanel
             g2.setStroke(new BasicStroke(1.2f));
             for (int i = 0; i < pastDates.size(); i++)
             {
-                int x = X.applyAsInt(pastDates.get(i)), y = Y.applyAsInt((long) pastPredicted.get(i));
+                long pp = pastPredicted.get(i);
+                if (pp < fLo || pp > fHi) continue;                     // don't let one odd forecast squash the chart
+                int x = X.applyAsInt(pastDates.get(i)), y = Y.applyAsInt(pp);
                 g2.drawOval(x - 2, y - 2, 4, 4);
             }
 
